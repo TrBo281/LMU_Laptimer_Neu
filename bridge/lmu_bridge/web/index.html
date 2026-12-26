@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LMU Laptimer · Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css?v=13">
+</head>
+<body>
+  <div class="app">
+    <header class="topnav-wrap">
+      <div class="topnav glass">
+        <div class="brand">
+          <span class="logo" aria-hidden="true">LM</span>
+          <span class="brand-text">
+            <span class="brand-name">LMU Laptimer</span>
+            <span class="brand-sub">Bridge <span id="version">–</span></span>
+          </span>
+        </div>
+        <nav class="tabs" id="tabs" aria-label="Bereiche"></nav>
+        <div class="nav-right">
+          <div class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">Verbinde…</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell">
+      <section class="page-head">
+        <div class="page-head-left">
+          <span class="eyebrow">Telemetry Dashboard</span>
+          <h2 id="page-title">Dashboard</h2>
+          <div class="conn-text" id="conn-text-top"></div>
+          <div class="foot-note" id="conn-detail"></div>
+        </div>
+        <div class="session-bar">
+          <div class="select-wrap">
+            <label for="session-select">Session</label>
+            <select id="session-select"></select>
+          </div>
+          <button id="refresh-btn" class="btn ghost" type="button" title="Sessions neu laden">↻ Aktualisieren</button>
+        </div>
+      </section>
+      <main id="view" class="view"><div class="loading">Lade Dashboard…</div></main>
+    </div>
+  </div>
+  <div id="chart-tip" class="chart-tip hidden"></div>
+  <script src="/static/app.js?v=13"></script>
+</body>
+</html>

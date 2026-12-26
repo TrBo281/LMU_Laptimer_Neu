@@ -1,0 +1,23 @@
+# Android-Build
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+
+# IDE und System
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Signaturschlüssel und Passwörter (nicht einchecken)
+android/keystore/
+*.jks
+*.keystore
+
+# Bridge
+bridge/.venv/
+bridge/data/
+__pycache__/
+.pytest_cache/
