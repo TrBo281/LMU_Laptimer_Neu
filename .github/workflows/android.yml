@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -36,10 +36,14 @@ jobs:
           else
             echo "platforms;android-37.2 ist nicht gelistet, AGP lädt es selbst."
           fi
+          if sdkmanager --list_installed 2>/dev/null | grep -q "platforms;android-37.2"; then
+            echo "platforms;android-37.2 ist installiert."
+          else
+            echo "platforms;android-37.2 fehlt weiterhin, AGP lädt es selbst."
+          fi
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
-      # gradlew liegt im Repo ohne Ausführungsrecht (100644), deshalb bash davor.
       - name: Debug-APK bauen
-        run: bash gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
         working-directory: android
