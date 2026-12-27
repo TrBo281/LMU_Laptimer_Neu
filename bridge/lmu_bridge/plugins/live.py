@@ -1,17 +1,24 @@
-"""Live plugin: the newest frame as a live timing dashboard."""
+"""Live plugin: live timing dashboard with the engineer controls.
+
+The Live tab also controls the engineer (Renningenieur and Coach): mode,
+announcement level, device voice, PC voice and the radio check. The spoken
+calls are polled through the same plugin.
+"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 
 from .. import __version__
+from ..coach import LEVELS, MODES
 from . import Plugin, PluginContext
 
 PLUGIN = Plugin(
     id="live",
     title="Live",
-    description="Live-Timing: aktuelle Runde, Delta, Pedale, Reifen, Kraftstoff, Wetter und Timing-Turm.",
+    description="Live-Timing mit Steuerung für Renningenieur und Coach: Runde, Delta, Pedale, Reifen, Kraftstoff, Wetter, Timing-Turm und Sprachansagen.",
     script="plugins/live.js",
+    group="drive",
     setup=lambda app, ctx: setup(app, ctx),
 )
 
@@ -20,6 +27,14 @@ def _ms(value: float) -> int | None:
     if value is None or value <= 0:
         return None
     return int(round(value * 1000))
+
+
+def _engineer_snapshot(request: Request, after: int = -1) -> dict:
+    state = request.app.state.coach.snapshot(after=after)
+    pc_voice = getattr(request.app.state, "pc_voice", None)
+    if pc_voice is not None:
+        state["pc_voice"] = pc_voice.status()
+    return state
 
 
 def setup(app: FastAPI, ctx: PluginContext) -> None:
@@ -46,6 +61,9 @@ def setup(app: FastAPI, ctx: PluginContext) -> None:
                 "session_type": frame.session_type,
                 "position": frame.position,
                 "num_vehicles": frame.num_vehicles,
+                "gap_ahead_s": round(frame.gap_ahead_s, 3),
+                "gap_behind_s": round(frame.gap_behind_s, 3),
+                "session_time_remaining_s": round(frame.session_time_remaining_s, 0),
                 "lap_number": frame.lap_number + 1,
                 "lap_dist": round(frame.lap_dist, 1),
                 "track_length_m": round(frame.track_length_m, 1),
@@ -94,3 +112,52 @@ def setup(app: FastAPI, ctx: PluginContext) -> None:
         return result
 
     app.include_router(router)
+
+    # -- engineer API (voice only, no text output) ---------------------------
+    engineer = APIRouter(prefix="/api/coach", dependencies=[Depends(ctx.auth)])
+
+    @engineer.get("")
+    def engineer_state(request: Request, after: int = Query(-1, ge=-1)) -> dict:
+        return _engineer_snapshot(request, after=after)
+
+    @engineer.post("/settings")
+    def engineer_settings(request: Request, level: str = Query(..., description="off | quiet | normal | chatty")) -> dict:
+        if level not in LEVELS:
+            raise HTTPException(status_code=400, detail="level must be one of: " + ", ".join(LEVELS))
+        coach = request.app.state.coach
+        coach.set_level(level)
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None:
+            settings.set_coach_level(level)
+        return _engineer_snapshot(request)
+
+    @engineer.post("/mode")
+    def engineer_mode(request: Request, mode: str = Query(..., description="race | coach")) -> dict:
+        if mode not in MODES:
+            raise HTTPException(status_code=400, detail="mode must be one of: " + ", ".join(MODES))
+        coach = request.app.state.coach
+        coach.set_mode(mode)
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None:
+            settings.set_coach_mode(mode)
+        return _engineer_snapshot(request)
+
+    @engineer.post("/voice")
+    def engineer_pc_voice(request: Request, enabled: bool = Query(..., description="true | false")) -> dict:
+        """Turn the PC voice of the bridge on or off (saved in settings.json)."""
+        pc_voice = getattr(request.app.state, "pc_voice", None)
+        if pc_voice is None:
+            raise HTTPException(status_code=503, detail="PC voice is not available")
+        pc_voice.set_enabled(enabled)
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None:
+            settings.set_pc_voice(enabled)
+        return _engineer_snapshot(request)
+
+    @engineer.post("/test")
+    def engineer_test(request: Request) -> dict:
+        coach = request.app.state.coach
+        event = coach.test_call()
+        return {"seq": coach.seq(), "event": event}
+
+    app.include_router(engineer)

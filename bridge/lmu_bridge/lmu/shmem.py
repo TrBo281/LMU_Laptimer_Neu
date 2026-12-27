@@ -78,6 +78,14 @@ def _signed_char(value: Any) -> int:
     return int(value)
 
 
+def sector_number(raw: int) -> int:
+    """Sector for the UI and the coach: LMU stores 0..2, the bridge shows 1..3.
+
+    The sign bit marks the pit lane and is ignored here.
+    """
+    return (int(raw) & 0x7FFFFFFF) + 1
+
+
 class LMUSharedMemory:
     """Read-only view of the LMU shared memory block."""
 
@@ -220,7 +228,7 @@ class LMUSharedMemory:
             fuel_capacity_l=float(veh_tel.mFuelCapacity),
             virtual_energy=float(veh_tel.mVirtualEnergy),
             delta_best=float(veh_tel.mDeltaBest),
-            sector=int(veh_tel.mCurrentSector) & 0x7FFFFFFF,
+            sector=sector_number(veh_tel.mCurrentSector),
             invalid=bool(veh_tel.mLapInvalidated),
             in_pits=bool(veh_scor.mInPits),
             position=int(veh_scor.mPlace),

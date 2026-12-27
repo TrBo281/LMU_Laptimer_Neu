@@ -92,6 +92,14 @@ def test_reader_opens_mapping_through_mmap_control(monkeypatch) -> None:
     assert control.closed is True
 
 
+def test_sector_number_is_one_based_and_ignores_pit_bit() -> None:
+    assert shmem.sector_number(0) == 1
+    assert shmem.sector_number(1) == 2
+    assert shmem.sector_number(2) == 3
+    # Pit lane is stored in the sign bit: 0x80000002 means sector 3.
+    assert shmem.sector_number(-2147483646) == 3
+
+
 def test_reader_without_library_reports_reason(monkeypatch) -> None:
     monkeypatch.setattr(shmem, "lmu_data", None)
     monkeypatch.setattr(shmem, "lmu_mmap", None)

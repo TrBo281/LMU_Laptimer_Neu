@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lmulaptimer.neu.data.CoachVoice
 import com.lmulaptimer.neu.data.Repo
 import com.lmulaptimer.neu.data.arr
 import com.lmulaptimer.neu.data.bool
@@ -95,9 +98,45 @@ fun DashboardScreen(repo: Repo, onOpenPairing: () -> Unit) {
     var telemetryLapId by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    val voice = remember { CoachVoice(context) }
+    var coach by remember { mutableStateOf<JSONObject?>(null) }
+    var voiceEnabled by rememberSaveable { mutableStateOf(repo.voiceEnabled) }
+
+    DisposableEffect(Unit) {
+        onDispose { voice.shutdown() }
+    }
 
     LaunchedEffect(activeTab) {
         scrollState.scrollTo(0)
+    }
+
+    // The engineer is polled on every tab, so calls are spoken while driving.
+    LaunchedEffect(refreshKey) {
+        var seq = -1
+        while (true) {
+            val data = repo.getObject("/api/coach", mapOf("after" to seq.toString()))
+            if (data != null) {
+                coach = data
+                val events = data.arr("events")?.objects().orEmpty()
+                if (voiceEnabled && voice.ready && events.isNotEmpty()) {
+                    // age_s comes from the bridge clock, so clock differences do not matter.
+                    val fresh = events.filter { event ->
+                        val age = event.num("age_s")
+                        (age == null || age <= 10.0) && !event.bool("spoken_pc")
+                    }.takeLast(8)
+                    // One interrupt per poll: a high-priority call flushes older speech
+                    // once, then every call of this batch is queued in order.
+                    val interrupt = fresh.any { it.str("priority") == "high" }
+                    fresh.forEachIndexed { index, event ->
+                        val speech = event.str("speech")
+                        if (speech.isNotBlank()) voice.speak(speech, interrupt = interrupt && index == 0)
+                    }
+                }
+                seq = data.int("seq")
+            }
+            delay(500)
+        }
     }
 
     LaunchedEffect(refreshKey) {
@@ -150,7 +189,17 @@ fun DashboardScreen(repo: Repo, onOpenPairing: () -> Unit) {
                         )
                     } else {
                         when (activeTab) {
-                            "live" -> LiveTab(repo)
+                            "live" -> LiveTab(
+                                repo = repo,
+                                coach = coach,
+                                voiceEnabled = voiceEnabled,
+                                voiceStatus = voice.status,
+                                onToggleVoice = {
+                                    voiceEnabled = !voiceEnabled
+                                    repo.voiceEnabled = voiceEnabled
+                                    if (!voiceEnabled) voice.stop()
+                                },
+                            )
                             "laps" -> if (currentSession != null) {
                                 LapsTab(
                                     repo = repo,

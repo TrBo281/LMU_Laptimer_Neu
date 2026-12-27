@@ -34,16 +34,20 @@ class Plugin:
     description: str
     script: str
     setup: Callable[[FastAPI, PluginContext], None]
+    # Navigation group: tabs of the same group stand next to each other.
+    group: str = ""
 
 
 def load_plugins() -> list[Plugin]:
-    from . import export, laps, live, strategy, telemetry
+    from . import career, debrief, export, laps, live, strategy, telemetry
 
     return [
         live.PLUGIN,
+        strategy.PLUGIN,
         laps.PLUGIN,
         telemetry.PLUGIN,
-        strategy.PLUGIN,
+        debrief.PLUGIN,
+        career.PLUGIN,
         export.PLUGIN,
     ]
 

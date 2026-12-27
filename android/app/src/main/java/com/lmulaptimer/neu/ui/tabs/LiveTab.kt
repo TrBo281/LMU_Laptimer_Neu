@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import com.lmulaptimer.neu.ui.Meter
 import com.lmulaptimer.neu.ui.Notice
 import com.lmulaptimer.neu.ui.NoticeTone
 import com.lmulaptimer.neu.ui.Panel
+import com.lmulaptimer.neu.ui.PillButton
 import com.lmulaptimer.neu.ui.SectionTitle
 import com.lmulaptimer.neu.ui.StatCell
 import com.lmulaptimer.neu.ui.TextDim
@@ -67,6 +69,7 @@ import com.lmulaptimer.neu.ui.sessionTypeLabel
 import com.lmulaptimer.neu.ui.tyreTone
 import com.lmulaptimer.neu.ui.wearColor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
@@ -75,7 +78,13 @@ import kotlin.math.roundToInt
 private val WHEEL_NAMES = listOf("VL", "VR", "HL", "HR")
 
 @Composable
-fun LiveTab(repo: Repo) {
+fun LiveTab(
+    repo: Repo,
+    coach: JSONObject?,
+    voiceEnabled: Boolean,
+    voiceStatus: String,
+    onToggleVoice: () -> Unit,
+) {
     var live by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
 
@@ -92,21 +101,21 @@ fun LiveTab(repo: Repo) {
         }
     }
 
-    val data = live
-    if (data == null) {
-        if (failed) {
-            Notice(
-                title = "Bridge nicht erreichbar",
-                body = "Die Live-Daten konnten nicht geladen werden. Prüfe die Verbindung zum PC.",
-            )
-        } else {
-            Text("Lade Live-Daten…", color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
-        }
-        return
-    }
-
-    val connected = data.bool("connected")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        EngineerPanel(repo, coach, voiceEnabled, voiceStatus, onToggleVoice)
+        val data = live
+        if (data == null) {
+            if (failed) {
+                Notice(
+                    title = "Bridge nicht erreichbar",
+                    body = "Die Live-Daten konnten nicht geladen werden. Prüfe die Verbindung zum PC.",
+                )
+            } else {
+                Text("Lade Live-Daten…", color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+            }
+            return@Column
+        }
+        val connected = data.bool("connected")
         LiveHero(data, connected)
         if (!connected) {
             Notice(
@@ -120,6 +129,131 @@ fun LiveTab(repo: Repo) {
             LiveConditions(data)
             LiveTyres(data)
             LiveTower(data)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EngineerPanel(
+    repo: Repo,
+    coach: JSONObject?,
+    voiceEnabled: Boolean,
+    voiceStatus: String,
+    onToggleVoice: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var actionError by remember { mutableStateOf("") }
+    val post: (String, Map<String, String>) -> Unit = { path, query ->
+        scope.launch {
+            val result = repo.postObject(path, query)
+            actionError = if (result == null) "Aktion fehlgeschlagen – Bridge nicht erreichbar." else ""
+        }
+    }
+    val data = coach
+    val mode = data?.str("mode") ?: "race"
+    val modeLabel = data?.str("mode_label")?.ifBlank { "–" } ?: "–"
+    val level = data?.str("level") ?: "normal"
+    val modes = data?.arr("modes")?.objects().orEmpty()
+    val levels = data?.arr("levels")?.objects().orEmpty()
+    val pc = data?.optJSONObject("pc_voice")
+    val pcAvailable = pc?.bool("available") ?: false
+    val pcEnabled = pc?.bool("enabled") ?: false
+    val pcActive = pc?.bool("active") ?: false
+    val pcVoice = pc?.str("voice").orEmpty()
+    val pcDetail = pc?.str("detail").orEmpty()
+    val pcNote = pc?.str("note").orEmpty()
+    val pcText = when {
+        !pcAvailable -> "PC-Stimme: nicht verfügbar"
+        pcEnabled && pcActive -> "PC-Stimme: AN" + if (pcVoice.isNotBlank()) " ($pcVoice)" else ""
+        pcEnabled && pcDetail.isNotBlank() -> "PC-Stimme: Fehler"
+        pcEnabled -> "PC-Stimme startet…"
+        else -> "PC-Stimme: AUS"
+    }
+    val pcNoteText = when {
+        !pcAvailable -> pcDetail.ifBlank { "Die PC-Stimme ist auf diesem System nicht verfügbar." }
+        pcDetail.isNotBlank() -> pcDetail
+        pcNote.isNotBlank() -> pcNote
+        pcEnabled -> "Die Ansagen laufen über den PC-Lautsprecher."
+        else -> "Die Ansagen laufen über die App-Stimme."
+    }
+
+    Panel {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Ingenieur", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+            Spacer(Modifier.width(8.dp))
+            Badge(modeLabel, if (data == null) BadgeTone.Neutral else BadgeTone.Ok)
+            Spacer(Modifier.weight(1f))
+            Badge("Nur Sprache", BadgeTone.Neutral)
+        }
+        if (data == null) {
+            Text("Ingenieur wird geladen…", fontSize = 12.sp, color = TextDim)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Label("Modus")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (item in modes) {
+                        val id = item.str("id")
+                        PillButton(
+                            text = item.str("label"),
+                            onClick = { post("/api/coach/mode", mapOf("mode" to id)) },
+                            primary = id == mode,
+                        )
+                    }
+                }
+                Label("Ansage")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (item in levels) {
+                        val id = item.str("id")
+                        PillButton(
+                            text = item.str("label"),
+                            onClick = { post("/api/coach/settings", mapOf("level" to id)) },
+                            primary = id == level,
+                        )
+                    }
+                }
+                Label("Stimme")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PillButton(
+                        text = if (voiceEnabled) "Stimme: AN" else "Stimme: AUS",
+                        onClick = onToggleVoice,
+                        primary = voiceEnabled,
+                    )
+                    PillButton(
+                        text = pcText,
+                        onClick = { post("/api/coach/voice", mapOf("enabled" to if (pcEnabled) "false" else "true")) },
+                        primary = pcEnabled && pcActive,
+                        enabled = pcAvailable,
+                    )
+                    PillButton(
+                        text = "Funkcheck",
+                        onClick = { post("/api/coach/test", emptyMap()) },
+                    )
+                }
+                if (actionError.isNotBlank()) {
+                    Text(actionError, fontSize = 11.sp, color = Warn, lineHeight = 15.sp)
+                }
+                if (voiceStatus.isNotBlank()) {
+                    Text(voiceStatus, fontSize = 11.sp, color = TextDim, lineHeight = 15.sp)
+                }
+                Text(pcNoteText, fontSize = 11.sp, color = TextDim, lineHeight = 15.sp)
+                Text(
+                    "Renningenieur: im Rennen Gegner, Rundenzeiten, Flaggen, Kraftstoff und Boxenstopp-Prognose. " +
+                        "Coach: Tipps zu Rundenzeit, Sektoren, Reifen und Bremsen.",
+                    fontSize = 11.sp,
+                    color = TextFaint,
+                    lineHeight = 15.sp,
+                )
+            }
         }
     }
 }
@@ -296,6 +430,29 @@ private fun LiveTimes(data: JSONObject) {
             )
             StatCell("Runde", "${data.int("lap_number")}", Modifier.weight(1f), valueSize = 22)
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val ahead = data.num("gap_ahead_s") ?: 0.0
+            val behind = data.num("gap_behind_s") ?: 0.0
+            val gapParts = buildList {
+                if (ahead > 0) add("vorn " + String.format(Locale.US, "%.1f", ahead) + " s")
+                if (behind > 0) add("hinten " + String.format(Locale.US, "%.1f", behind) + " s")
+            }
+            StatCell("Restzeit", formatClock(data.num("session_time_remaining_s") ?: 0.0), Modifier.weight(1f))
+            StatCell("Abstand", gapParts.joinToString(" · " ).ifBlank { "–" }, Modifier.weight(1f), valueSize = 15)
+        }
+    }
+}
+
+private fun formatClock(totalSeconds: Double): String {
+    val total = totalSeconds.roundToInt().coerceAtLeast(0)
+    if (total <= 0) return "–"
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
 }
 

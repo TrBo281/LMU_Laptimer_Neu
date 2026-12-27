@@ -16,7 +16,7 @@ from lmu_bridge.demo import _Driver
 from lmu_bridge.excel import AutoExporter, build_workbook
 from lmu_bridge.lmu.shmem import SharedMemoryUnavailable
 from lmu_bridge.recorder import Recorder
-from lmu_bridge.strategy import fuel_summary, tyre_summary
+from lmu_bridge.strategy import build_strategy, fuel_summary, tyre_forecast, tyre_summary
 from lmu_bridge.store import SessionStore
 
 from builders import drive_laps, make_frame, make_lap, make_old_session, store_session
@@ -35,6 +35,9 @@ class FakeSharedMemory:
             speed_kmh=210.0,
             position=3,
             num_vehicles=8,
+            gap_ahead_s=0.8,
+            gap_behind_s=1.2,
+            session_time_remaining_s=754.0,
             fuel_l=40.0,
             fuel_capacity_l=70.0,
             virtual_energy=0.7,
@@ -87,6 +90,9 @@ def test_live_endpoint_returns_current_frame(tmp_path, monkeypatch) -> None:
         assert body["car"] == "Test GT3"
         assert body["position"] == 3
         assert body["num_vehicles"] == 8
+        assert body["gap_ahead_s"] == 0.8
+        assert body["gap_behind_s"] == 1.2
+        assert body["session_time_remaining_s"] == 754.0
         assert body["lap_number"] == 3  # frame lap counter + 1
         assert body["speed_kmh"] == 210.0
         assert body["fuel_l"] == 40.0
@@ -124,6 +130,66 @@ def test_recorder_stores_tyres_position_and_session_meta(tmp_path) -> None:
     assert rows[0]["wheels"][0]["brake_temp_max_c"] > rows[0]["wheels"][0]["brake_temp_avg_c"]
     assert rows[0]["wheels"][0]["wear_delta_pct"] > 0
 
+    forecast = build_strategy(session)["tyre_forecast"]
+    assert forecast["has_data"] is True
+    assert forecast["compound"] == "medium"
+    assert forecast["limit_pct"] == 80.0
+    assert forecast["wear_now_pct"] > 0
+    assert forecast["wear_per_lap_pct"] > 0
+    assert forecast["laps_left"] > 0
+    assert forecast["wear_now_pct"] < forecast["limit_pct"]
+
+
+def test_tyre_forecast_projects_wear_and_handles_edge_cases() -> None:
+    def tyre_snapshots(start: float, end: float) -> list[dict]:
+        wheel = {
+            "temp_left_c": 80.0,
+            "temp_center_c": 90.0,
+            "temp_right_c": 85.0,
+            "pressure_kpa": 170.0,
+            "brake_temp_c": 320.0,
+            "compound": "soft",
+        }
+        first = {**wheel, "wear": start}
+        last = {**wheel, "wear": end}
+        return [
+            {"t": 0.0, "dist": 0.0, "wheels": [first, first, first, first]},
+            {"t": 30.0, "dist": 1500.0, "wheels": [last, last, last, last]},
+        ]
+
+    laps = [
+        {"id": "l1", "lap_number": 1, "valid": True, "lap_time_ms": 60000, "tyres": tyre_snapshots(0.10, 0.12)},
+        {"id": "l2", "lap_number": 2, "valid": True, "lap_time_ms": 60000, "tyres": tyre_snapshots(0.12, 0.15)},
+    ]
+    forecast = tyre_forecast({"laps": laps})
+    assert forecast["has_data"] is True
+    assert forecast["wear_now_pct"] == 15.0
+    assert forecast["wear_per_lap_pct"] == 2.5  # mean of 2 % and 3 %
+    assert forecast["laps_left"] == 26.0  # (80 - 15) / 2.5
+    assert forecast["compound"] == "soft"
+
+    constant = tyre_forecast(
+        {"laps": [{"id": "l1", "lap_number": 1, "valid": True, "lap_time_ms": 60000, "tyres": tyre_snapshots(0.20, 0.20)}]}
+    )
+    assert constant["has_data"] is True
+    assert constant["wear_now_pct"] == 20.0
+    assert constant["wear_per_lap_pct"] is None
+    assert constant["laps_left"] is None
+
+    worn = tyre_forecast(
+        {"laps": [{"id": "l1", "lap_number": 1, "valid": True, "lap_time_ms": 60000, "tyres": tyre_snapshots(0.85, 0.86)}]}
+    )
+    assert worn["laps_left"] == 0.0
+
+    assert tyre_forecast({"laps": []}) == {
+        "has_data": False,
+        "wear_now_pct": None,
+        "wear_per_lap_pct": None,
+        "laps_left": None,
+        "limit_pct": 80.0,
+        "compound": "",
+    }
+
 
 def test_fuel_summary_from_laps() -> None:
     laps = [
@@ -156,6 +222,7 @@ def test_strategy_and_live_plugins_in_api(tmp_path, monkeypatch) -> None:
         assert body["fuel"]["capacity_l"] == 70.0
         assert body["optimal_temp_c"] == [75.0, 105.0]
         assert body["tyres"] == []
+        assert body["tyre_forecast"]["has_data"] is False
         assert client.get("/api/strategy/session/missing").status_code == 404
         assert client.get("/api/live").status_code == 200
 
@@ -224,6 +291,7 @@ def test_old_session_without_tyres_positions_and_capacity(tmp_path) -> None:
         assert strategy.status_code == 200
         strat = strategy.json()
         assert strat["tyres"] == []
+        assert strat["tyre_forecast"]["has_data"] is False
         assert strat["fuel"]["capacity_known"] is False
         assert strat["fuel"]["capacity_l"] == 70.0
         assert strat["fuel"]["remaining_known"] is False

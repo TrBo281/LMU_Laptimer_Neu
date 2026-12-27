@@ -10,8 +10,9 @@ from . import Plugin, PluginContext
 PLUGIN = Plugin(
     id="strategy",
     title="Strategie",
-    description="Kraftstoff, virtuelle Energie, Stint-Planer und Reifenanalyse pro Runde.",
+    description="Kraftstoff, virtuelle Energie, Stint-Planer, Reifenprognose und Reifenanalyse pro Runde.",
     script="plugins/strategy.js",
+    group="drive",
     setup=lambda app, ctx: setup(app, ctx),
 )
 

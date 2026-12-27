@@ -62,6 +62,38 @@ class Settings:
             _write_json(self.file, data)
         return path
 
+    def coach_level(self) -> str:
+        """How much the race engineer says: off, quiet, normal or chatty."""
+        value = str(_read_json(self.file).get("coach_level") or "normal")
+        return value if value in {"off", "quiet", "normal", "chatty"} else "normal"
+
+    def set_coach_level(self, level: str) -> None:
+        with _FILE_LOCK:
+            data = _read_json(self.file)
+            data["coach_level"] = str(level)
+            _write_json(self.file, data)
+
+    def coach_mode(self) -> str:
+        """Engineer mode: race (Renningenieur) or coach."""
+        value = str(_read_json(self.file).get("coach_mode") or "race")
+        return value if value in {"race", "coach"} else "race"
+
+    def set_coach_mode(self, mode: str) -> None:
+        with _FILE_LOCK:
+            data = _read_json(self.file)
+            data["coach_mode"] = str(mode)
+            _write_json(self.file, data)
+
+    def pc_voice(self) -> bool:
+        """True when the bridge itself speaks the race engineer calls on the PC."""
+        return bool(_read_json(self.file).get("pc_voice", False))
+
+    def set_pc_voice(self, enabled: bool) -> None:
+        with _FILE_LOCK:
+            data = _read_json(self.file)
+            data["pc_voice"] = bool(enabled)
+            _write_json(self.file, data)
+
 
 class ExcelStatus:
     """Result of the last automatic Excel write."""

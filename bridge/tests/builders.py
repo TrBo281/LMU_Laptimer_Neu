@@ -109,9 +109,10 @@ def store_session(tmp_path, laps: list[float] | None = None) -> tuple[SessionSto
 
     store = SessionStore(tmp_path)
     recorder = Recorder(store)
-    drive_laps(recorder, laps or [62.0, 60.5, 61.2])
-    session = store.list_sessions()[0]
-    data = store.load(session["id"])
+    drive_laps(recorder, laps or [60.5, 61.5, 60.8])
+    session_id = recorder.stats()["session_id"]
+    recorder.finish()
+    data = store.load(session_id)
     assert data is not None
     return store, data
 

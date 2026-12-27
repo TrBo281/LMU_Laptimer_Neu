@@ -13,6 +13,7 @@ PLUGIN = Plugin(
     title="Telemetrie",
     description="Zwei Runden vergleichen: Speed, Gas, Bremse, Lenkung, Delta, Segmente und Bremszonen.",
     script="plugins/telemetry.js",
+    group="analysis",
     setup=lambda app, ctx: setup(app, ctx),
 )
 

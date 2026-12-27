@@ -23,6 +23,13 @@ class Repo(context: Context) {
             prefs.edit().putString("token", value.trim()).apply()
         }
 
+    /** Spoken race engineer calls on or off (default: on). */
+    var voiceEnabled: Boolean
+        get() = prefs.getBoolean("coach_voice", true)
+        set(value) {
+            prefs.edit().putBoolean("coach_voice", value).apply()
+        }
+
     fun bridge(): Bridge = Bridge(baseUrl, token)
 
     suspend fun testConnection(): String = withContext(Dispatchers.IO) {

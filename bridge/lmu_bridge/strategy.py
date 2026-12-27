@@ -10,21 +10,27 @@ WHEEL_NAMES = ("VL", "VR", "HL", "HR")
 DEFAULT_TANK_L = 70.0
 # Generic temperature window for dry tyres in degrees Celsius.
 OPTIMAL_TEMP_C = (75.0, 105.0)
+# Tyre wear at which the forecast says the tyres are finished (80 %).
+TYRE_WEAR_LIMIT = 0.80
+
+
+def _session_laps(session: dict) -> list[dict]:
+    return [lap for lap in (session.get("laps") or []) if isinstance(lap, dict)]
 
 
 def _usable(laps: list[dict]) -> list[dict]:
     usable = [
         lap
         for lap in laps
-        if lap.get("valid") and not lap.get("out_lap") and lap.get("lap_time_ms", 0) > 0
+        if lap.get("valid") and not lap.get("out_lap") and (lap.get("lap_time_ms") or 0) > 0
     ]
-    return usable or [lap for lap in laps if lap.get("lap_time_ms", 0) > 0]
+    return usable or [lap for lap in laps if (lap.get("lap_time_ms") or 0) > 0]
 
 
 def fuel_summary(session: dict) -> dict:
-    laps = _usable(session.get("laps", []))
-    with_fuel = [lap["fuel_used_l"] for lap in laps if lap.get("fuel_used_l", 0) > 0]
-    with_ve = [lap["ve_used"] for lap in laps if lap.get("ve_used", 0) > 0]
+    laps = _usable(_session_laps(session))
+    with_fuel = [lap["fuel_used_l"] for lap in laps if (lap.get("fuel_used_l") or 0) > 0]
+    with_ve = [lap["ve_used"] for lap in laps if (lap.get("ve_used") or 0) > 0]
     capacity_stored = float(session.get("fuel_capacity_l") or 0.0)
     capacity = capacity_stored or DEFAULT_TANK_L
 
@@ -55,10 +61,61 @@ def fuel_summary(session: dict) -> dict:
     }
 
 
+def tyre_forecast(session: dict) -> dict:
+    """Wear now, wear per lap and estimated laps until the wear limit.
+
+    A rough forecast for steady driving: the average wear increase of the
+    usable laps is projected forward (linear, no track evolution).
+    """
+    def mean_wear(wheels: list) -> float | None:
+        if len(wheels) < 4:
+            return None
+        values: list[float] = []
+        for wheel in wheels[:4]:
+            wear = wheel.get("wear") if isinstance(wheel, dict) else None
+            if not isinstance(wear, (int, float)):
+                return None
+            values.append(float(wear))
+        return sum(values) / 4.0
+
+    wear_now: float | None = None
+    per_lap_values: list[float] = []
+    compound = ""
+    for lap in _usable(_session_laps(session)):
+        snapshots = [snap for snap in (lap.get("tyres") or []) if isinstance(snap, dict)]
+        if not snapshots:
+            continue
+        start = mean_wear(snapshots[0].get("wheels") or [])
+        end = mean_wear(snapshots[-1].get("wheels") or [])
+        if start is None or end is None:
+            continue
+        wheels = snapshots[-1].get("wheels") or []
+        compound = wheels[3].get("compound", "") or compound
+        wear_now = end
+        if end > start:
+            per_lap_values.append(end - start)
+    result = {
+        "has_data": wear_now is not None,
+        "wear_now_pct": round(wear_now * 100.0, 1) if wear_now is not None else None,
+        "wear_per_lap_pct": None,
+        "laps_left": None,
+        "limit_pct": round(TYRE_WEAR_LIMIT * 100.0, 0),
+        "compound": compound,
+    }
+    if wear_now is None:
+        return result
+    if per_lap_values:
+        per_lap = sum(per_lap_values) / len(per_lap_values)
+        result["wear_per_lap_pct"] = round(per_lap * 100.0, 2)
+        if per_lap > 0:
+            result["laps_left"] = round(max(0.0, (TYRE_WEAR_LIMIT - wear_now) / per_lap), 1)
+    return result
+
+
 def tyre_summary(session: dict) -> list[dict]:
     """Per-lap tyre analysis: average temperatures, pressure, wear and brakes."""
     rows: list[dict] = []
-    for lap in session.get("laps", []):
+    for lap in _session_laps(session):
         snapshots = lap.get("tyres") or []
         if not snapshots:
             continue
@@ -68,9 +125,9 @@ def tyre_summary(session: dict) -> list[dict]:
             if not entries:
                 continue
             count = len(entries)
-            wear_start = entries[0].get("wear", 0.0)
-            wear_end = entries[-1].get("wear", 0.0)
-            brake_temps = [entry.get("brake_temp_c", 0.0) for entry in entries]
+            wear_start = entries[0].get("wear") or 0.0
+            wear_end = entries[-1].get("wear") or 0.0
+            brake_temps = [entry.get("brake_temp_c") or 0.0 for entry in entries]
             wheel_data.append(
                 {
                     "name": WHEEL_NAMES[index],
@@ -107,5 +164,6 @@ def build_strategy(session: dict) -> dict:
         "session": evaluation["session"],
         "fuel": fuel_summary(session),
         "tyres": tyre_summary(session),
+        "tyre_forecast": tyre_forecast(session),
         "optimal_temp_c": list(OPTIMAL_TEMP_C),
     }

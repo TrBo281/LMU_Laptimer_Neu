@@ -1,8 +1,20 @@
-/* Live tab: current frame as a live pit-wall dashboard. */
+/* Live tab: current frame as a live pit-wall dashboard, plus the engineer
+   controls (Renningenieur / Coach) with spoken calls only. */
 (() => {
   "use strict";
   const D = window.Dashboard;
   const WHEEL_NAMES = ["VL", "VR", "HL", "HR"];
+  const VOICE_KEY = "lmu_coach_voice";
+
+  function formatClock(totalSeconds) {
+    const total = Math.max(0, Math.round(Number(totalSeconds) || 0));
+    if (total <= 0) return "–";
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
 
   window.Dashboard.register({
     id: "live",
@@ -44,6 +56,29 @@
             </div>
           </div>
 
+          <div class="card live-engineer span-3">
+            <div class="engineer-head">
+              <div>
+                <h3>Ingenieur <span class="badge" id="e-badge">–</span></h3>
+                <div class="note" id="e-status">Nur Sprachausgabe – keine Textmeldungen.</div>
+              </div>
+              <div class="engineer-actions">
+                <button class="btn small" type="button" id="e-voice">Stimme: –</button>
+                <button class="btn small ghost" type="button" id="e-pc">PC-Stimme</button>
+                <button class="btn small ghost" type="button" id="e-test">Funkcheck</button>
+              </div>
+            </div>
+            <div class="engineer-row">
+              <span class="label">Modus</span>
+              <div class="engineer-pills" id="e-modes"></div>
+            </div>
+            <div class="engineer-row">
+              <span class="label">Ansage</span>
+              <div class="engineer-pills" id="e-levels"></div>
+            </div>
+            <div class="note" id="e-pc-note"></div>
+          </div>
+
           <div class="card live-times">
             <h3>Runde & Zeiten <span class="badge" id="l-status">–</span></h3>
             <div class="live-stat">
@@ -58,6 +93,8 @@
               <div class="live-stat"><div class="label">Sektor 2</div><div class="val" id="l-s2">–</div></div>
               <div class="live-stat"><div class="label">Position</div><div class="val big" id="l-pos">–</div></div>
               <div class="live-stat"><div class="label">Runde</div><div class="val big" id="l-lap">–</div></div>
+              <div class="live-stat"><div class="label">Restzeit</div><div class="val" id="l-remaining">–</div></div>
+              <div class="live-stat"><div class="label">Abstand</div><div class="val" id="l-gap" style="font-size:14px;line-height:1.5">–</div></div>
             </div>
           </div>
 
@@ -130,6 +167,199 @@
           <div class="tyre-meta"><span>Druck <strong class="t-pressure">–</strong></span><span class="t-compound-text muted"></span></div>
         </div>`).join("");
 
+      // -- engineer: controls and spoken calls (no text output) --------------
+      const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+      let germanVoice = null;
+      const pickVoice = () => {
+        if (!synth) return null;
+        const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+        germanVoice = voices.find((voice) => /^de([-_]|$)/i.test(voice.lang || "")) || null;
+        return germanVoice;
+      };
+      if (synth) {
+        pickVoice();
+        if (typeof synth.addEventListener === "function") synth.addEventListener("voiceschanged", pickVoice);
+      }
+      let voiceOn = true;
+      try {
+        if (localStorage.getItem(VOICE_KEY) === "0") voiceOn = false;
+      } catch (_) { /* storage blocked */ }
+
+      const speak = (event) => {
+        if (!voiceOn || !synth || !event) return;
+        if (event.spoken_pc) return;
+        if (typeof event.age_s === "number" && event.age_s > 10) return;
+        const speech = String(event.speech || "").trim();
+        if (!speech) return;
+        const utterance = new SpeechSynthesisUtterance(speech);
+        utterance.lang = "de-DE";
+        const voice = germanVoice || pickVoice();
+        if (voice) utterance.voice = voice;
+        utterance.rate = 1.05;
+        synth.speak(utterance);
+      };
+
+      const voiceButton = $("e-voice");
+      const paintVoiceButton = () => {
+        if (!voiceButton) return;
+        voiceButton.textContent = !synth ? "Stimme: nicht verfügbar" : voiceOn ? "Stimme: AN" : "Stimme: AUS";
+        voiceButton.classList.toggle("primary", Boolean(synth) && voiceOn);
+        voiceButton.classList.toggle("ghost", !synth || !voiceOn);
+        voiceButton.disabled = !synth;
+      };
+      paintVoiceButton();
+      if (voiceButton) {
+        voiceButton.addEventListener("click", () => {
+          if (!synth) return;
+          voiceOn = !voiceOn;
+          try { localStorage.setItem(VOICE_KEY, voiceOn ? "1" : "0"); } catch (_) { /* storage blocked */ }
+          if (!voiceOn) synth.cancel();
+          paintVoiceButton();
+        });
+      }
+
+      const paintPc = (pc) => {
+        const button = $("e-pc");
+        const note = $("e-pc-note");
+        if (!button || !note) return;
+        if (!pc) {
+          button.disabled = true;
+          button.textContent = "PC-Stimme";
+          note.textContent = "";
+          return;
+        }
+        button.disabled = !pc.available;
+        if (!pc.available) {
+          button.textContent = "PC-Stimme: nicht verfügbar";
+          note.textContent = pc.detail || "Die PC-Stimme ist auf diesem System nicht verfügbar.";
+        } else if (pc.enabled) {
+          if (pc.active) {
+            button.textContent = `PC-Stimme: AN${pc.voice ? ` (${pc.voice})` : ""}`;
+            note.textContent = pc.note || "Die Ansagen laufen über den PC-Lautsprecher.";
+          } else if (pc.detail) {
+            button.textContent = "PC-Stimme: Fehler";
+            note.textContent = pc.detail;
+          } else {
+            button.textContent = "PC-Stimme startet…";
+            note.textContent = "";
+          }
+        } else {
+          button.textContent = "PC-Stimme: AUS";
+          note.textContent = pc.detail || "Die Ansagen laufen über die Browser-Stimme.";
+        }
+        button.classList.toggle("primary", Boolean(pc.enabled && pc.active));
+        button.classList.toggle("ghost", !(pc.enabled && pc.active));
+      };
+
+      let modeKey = "";
+      let levelKey = "";
+      const paintPills = (container, items, activeId, onPick) => {
+        if (!container) return;
+        container.innerHTML = "";
+        for (const item of items) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "btn small " + (item.id === activeId ? "primary" : "ghost");
+          button.textContent = item.label;
+          button.addEventListener("click", () => onPick(item.id));
+          container.appendChild(button);
+        }
+      };
+
+      let coach = null;
+      let after = -1;
+      let coachBusy = false;
+      let coachTimer = null;
+      let engineerError = "";
+      let engineerErrorUntil = 0;
+
+      const setEngineerError = (message) => {
+        engineerError = message;
+        engineerErrorUntil = Date.now() + 5000;
+        const status = $("e-status");
+        if (status) status.textContent = message;
+      };
+
+      const postCoach = async (path) => {
+        try {
+          await ctx.api(path, { method: "POST" });
+          engineerErrorUntil = 0;
+        } catch (error) {
+          setEngineerError(`Aktion fehlgeschlagen: ${error.message}`);
+        }
+        await tickCoach();
+      };
+
+      $("e-pc").addEventListener("click", () => {
+        if (!coach || !coach.pc_voice || !coach.pc_voice.available) return;
+        postCoach(`/api/coach/voice?enabled=${coach.pc_voice.enabled ? "false" : "true"}`);
+      });
+      $("e-test").addEventListener("click", () => postCoach("/api/coach/test"));
+
+      const paintEngineer = (data) => {
+        const badge = $("e-badge");
+        if (badge) {
+          badge.textContent = data.mode_label || "–";
+          badge.className = "badge ok";
+        }
+        const status = $("e-status");
+        if (status) {
+          if (engineerError && Date.now() < engineerErrorUntil) {
+            status.textContent = engineerError;
+          } else {
+            status.textContent = data.connected
+              ? `Nur Sprachausgabe · ${data.mode_label} · Ansage ${data.level_label}`
+              : "Warte auf LMU – die Steuerung ist bereit.";
+          }
+        }
+        const modes = Array.isArray(data.modes) ? data.modes : [];
+        const levels = Array.isArray(data.levels) ? data.levels : [];
+        const nextModeKey = `${data.mode}|${modes.map((item) => `${item.id}:${item.label}`).join(",")}`;
+        if (nextModeKey !== modeKey) {
+          modeKey = nextModeKey;
+          paintPills($("e-modes"), modes, data.mode, (id) => postCoach(`/api/coach/mode?mode=${encodeURIComponent(id)}`));
+        }
+        const nextLevelKey = `${data.level}|${levels.map((item) => `${item.id}:${item.label}`).join(",")}`;
+        if (nextLevelKey !== levelKey) {
+          levelKey = nextLevelKey;
+          paintPills($("e-levels"), levels, data.level, (id) => postCoach(`/api/coach/settings?level=${encodeURIComponent(id)}`));
+        }
+        paintPc(data.pc_voice);
+      };
+
+      const tickCoach = async () => {
+        if (ctx.stale()) {
+          clearInterval(coachTimer);
+          return;
+        }
+        if (coachBusy) return;
+        coachBusy = true;
+        try {
+          const data = await ctx.api(`/api/coach?after=${after}`);
+          if (ctx.stale()) {
+            clearInterval(coachTimer);
+            return;
+          }
+          coach = data;
+          paintEngineer(data);
+          const events = Array.isArray(data.events) ? data.events : [];
+          if (events.length) {
+            const fresh = events.filter((event) =>
+              !event.spoken_pc && !(typeof event.age_s === "number" && event.age_s > 10)).slice(-8);
+            // One interrupt per poll: a high-priority call flushes older speech
+            // once, then every call of this batch is spoken in order.
+            if (fresh.some((event) => event.priority === "high")) synth?.cancel();
+            fresh.forEach(speak);
+          }
+          after = Number(data.seq) || 0;
+        } catch (error) {
+          if (ctx.stale()) { clearInterval(coachTimer); return; }
+          setEngineerError(`Ingenieur nicht erreichbar: ${error.message}`);
+        } finally {
+          coachBusy = false;
+        }
+      };
+
       function paint(data) {
         const connected = Boolean(data.connected);
         const status = $("l-status");
@@ -182,6 +412,11 @@
         setText("l-s2", s2 != null ? ctx.fmtSeconds(s2 / 1000) : "–");
         setText("l-pos", data.num_vehicles > 1 ? `P${data.position} / ${data.num_vehicles}` : "–");
         setText("l-lap", data.lap_number);
+        setText("l-remaining", formatClock(data.session_time_remaining_s));
+        const gapParts = [];
+        if (data.gap_ahead_s > 0) gapParts.push(`vorn ${Number(data.gap_ahead_s).toFixed(1)} s`);
+        if (data.gap_behind_s > 0) gapParts.push(`hinten ${Number(data.gap_behind_s).toFixed(1)} s`);
+        setText("l-gap", gapParts.length ? gapParts.join(" · ") : "–");
 
         const cap = data.fuel_capacity_l || 0;
         const fuelPct = cap > 0 ? Math.max(0, Math.min(1, data.fuel_l / cap)) : 0;
@@ -276,6 +511,8 @@
       };
       await tick();
       timer = setInterval(tick, 450);
+      await tickCoach();
+      coachTimer = setInterval(tickCoach, 500);
     },
   });
 })();

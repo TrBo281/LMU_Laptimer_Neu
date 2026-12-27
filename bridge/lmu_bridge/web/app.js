@@ -3,7 +3,7 @@
   "use strict";
 
   const token = new URLSearchParams(location.search).get("token") || "";
-  const ASSET_VERSION = "13";
+  const ASSET_VERSION = "18";
   const state = {
     version: "",
     connected: false,
@@ -35,6 +35,8 @@
     live: '<path d="M3 12h4l2.5-7 4 14 2.5-7h5"/>',
     laps: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
     telemetry: '<path d="M3 20V4M3 20h18"/><path d="M6 15l3.5-4 3 2.5L17 7l3 3"/>',
+    debrief: '<rect x="5" y="4" width="14" height="17" rx="2.2"/><path d="M9 4.5h6v2.5H9zM8.5 11h7M8.5 15h4.5"/>',
+    career: '<path d="M8 4h8v5a4 4 0 01-8 0V4z"/><path d="M8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 20h8"/>',
     strategy: '<path d="M12 3c3.5 0 6 2.6 6 6 0 4.2-3.6 7.6-6 12-2.4-4.4-6-7.8-6-12 0-3.4 2.5-6 6-6z"/><circle cx="12" cy="9.2" r="2.1"/>',
     export: '<path d="M12 3v11m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>',
   };
@@ -370,6 +372,21 @@
       activate("telemetry");
     },
 
+    openTab(id) {
+      activate(id);
+    },
+
+    openSession(sessionId, tabId) {
+      if (!sessionId) return;
+      state.sessionId = sessionId;
+      state.refLapId = null;
+      state.lapId = null;
+      state.zoom = null;
+      const select = document.getElementById("session-select");
+      if (select && [...select.options].some((option) => option.value === sessionId)) select.value = sessionId;
+      activate(tabId || activeId || "laps");
+    },
+
     onResize(handler) {
       resizeHandler = handler;
     },
@@ -388,8 +405,17 @@
   function buildTabs() {
     const nav = document.getElementById("tabs");
     nav.innerHTML = "";
+    let lastGroup = null;
     for (const meta of plugins) {
       if (!features.has(meta.id)) continue;
+      const group = meta.group || meta.id;
+      if (lastGroup !== null && group !== lastGroup) {
+        const separator = document.createElement("span");
+        separator.className = "tab-sep";
+        separator.setAttribute("aria-hidden", "true");
+        nav.appendChild(separator);
+      }
+      lastGroup = group;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "tab";

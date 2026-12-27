@@ -12,6 +12,7 @@
       if (ctx.stale()) return;
       const fuel = data.fuel;
       const tyres = data.tyres || [];
+      const forecast = data.tyre_forecast || { has_data: false };
 
       if (fuel.avg_l == null) {
         el.innerHTML = `<div class="empty"><strong>Noch keine Runde für die Strategie</strong>
@@ -38,6 +39,24 @@
           <div class="kpi"><div class="label">VE übrig</div>
             <div class="value">${fuel.ve_remaining != null ? (fuel.ve_remaining * 100).toFixed(1) : "–"} <small style="font-size:13px;color:var(--muted)">%</small></div>
             <div class="sub">${fuel.ve_laps_left != null ? `reicht für ${fuel.ve_laps_left.toFixed(1)} Runden` : "keine VE-Daten"}</div></div>
+        </div>
+
+        <div class="card">
+          <h3>Reifenprognose <span class="note">Hochrechnung aus dem bisherigen Verschleiß · Ziel max. ${Number(forecast.limit_pct || 80).toFixed(0)} %</span></h3>
+          ${forecast.has_data ? `
+          <div class="planner-result">
+            <div class="plan-stat"><div class="label">Verschleiß aktuell</div>
+              <div class="val">${Number(forecast.wear_now_pct).toFixed(1)} <small style="font-size:12px;color:var(--muted)">%</small></div></div>
+            <div class="plan-stat"><div class="label">Verschleiß je Runde</div>
+              <div class="val">${forecast.wear_per_lap_pct != null ? Number(forecast.wear_per_lap_pct).toFixed(2) : "–"} <small style="font-size:12px;color:var(--muted)">%</small></div></div>
+            <div class="plan-stat"><div class="label">Reicht noch für</div>
+              <div class="val">${forecast.laps_left != null ? `~${Math.round(forecast.laps_left)} <small style="font-size:12px;color:var(--muted)">Runden</small>` : "–"}</div></div>
+            <div class="plan-stat"><div class="label">Mischung</div>
+              <div class="val">${ctx.escapeHtml(forecast.compound || "–")}</div></div>
+          </div>
+          <div class="note" style="margin-top:10px">Schätzung: gleichmäßiger Verschleiß über die Runden vorausgesetzt. Die echten Reifendaten stehen im Reiter Live.</div>
+          ` : `<div class="notice info"><div><strong>Keine Reifendaten für die Prognose.</strong>
+            Diese Session enthält keine Reifenwerte. Neue Aufzeichnungen speichern sie automatisch.</div></div>`}
         </div>
 
         <div class="card">

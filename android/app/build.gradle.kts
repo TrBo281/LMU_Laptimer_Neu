@@ -29,8 +29,8 @@ android {
         applicationId = "com.lmulaptimer.neu"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     signingConfigs {

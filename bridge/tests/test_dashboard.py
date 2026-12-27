@@ -40,14 +40,32 @@ def test_dashboard_and_plugins(tmp_path, monkeypatch) -> None:
 
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/static/style.css").status_code == 200
-        for script in ("live", "laps", "telemetry", "strategy", "export"):
+        for script in ("live", "strategy", "laps", "telemetry", "debrief", "career", "export"):
             assert client.get(f"/static/plugins/{script}.js").status_code == 200
+        assert client.get("/static/plugins/coach.js").status_code == 404
 
         headers = {"X-Bridge-Token": config.token}
         plugins = client.get("/api/plugins", headers=headers)
         assert plugins.status_code == 200
         items = plugins.json()
-        assert [item["id"] for item in items] == ["live", "laps", "telemetry", "strategy", "export"]
+        assert [item["id"] for item in items] == [
+            "live",
+            "strategy",
+            "laps",
+            "telemetry",
+            "debrief",
+            "career",
+            "export",
+        ]
+        assert [item["group"] for item in items] == [
+            "drive",
+            "drive",
+            "analysis",
+            "analysis",
+            "analysis",
+            "analysis",
+            "data",
+        ]
         for item in items:
             assert item["title"]
             assert item["script"].startswith("plugins/")

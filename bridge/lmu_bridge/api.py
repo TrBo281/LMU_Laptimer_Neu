@@ -15,15 +15,18 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .coach import Coach
 from .config import Config
 from .demo import DemoFeed
 from .discovery import Discovery
 from .excel import AutoExporter
 from .laps import lap_rows
 from .models import Health, Status
+from .pcvoice import PcVoice
 from .plugins import PluginContext, load_plugins
 from .reader import Reader
 from .recorder import Recorder
+from .settings import Settings
 from .store import SessionStore
 
 logger = logging.getLogger(__name__)
@@ -51,8 +54,13 @@ def create_app(config: Config | None = None) -> FastAPI:
         auto_exporter = AutoExporter(store)
         store.add_listener(auto_exporter.handle_save)
         recorder = Recorder(store)
+        settings = Settings(config.storage_dir)
+        coach = Coach(store=store, level=settings.coach_level(), mode=settings.coach_mode())
+        pc_voice = PcVoice(enabled=settings.pc_voice())
+        coach.add_listener(pc_voice.on_event)
         source = DemoFeed(config.sample_hz) if config.demo else Reader(config.sample_hz)
         source.add_listener(recorder.ingest)
+        source.add_listener(coach.ingest)
         source.start()
         discovery = Discovery(config.port, __version__) if config.discovery else None
         if discovery is not None:
@@ -63,6 +71,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         app.state.reader = source
         app.state.store = store
         app.state.recorder = recorder
+        app.state.settings = settings
+        app.state.coach = coach
+        app.state.pc_voice = pc_voice
         app.state.discovery = discovery
         logger.info("Bridge ready on %s (%s)", config.base_url, source.detail)
         try:
@@ -73,7 +84,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             try:
                 source.stop()
             finally:
-                recorder.finish()
+                try:
+                    recorder.finish()
+                finally:
+                    pc_voice.close()
 
     app = FastAPI(title="LMU Laptimer Bridge", version=__version__, lifespan=lifespan)
 
@@ -157,6 +171,7 @@ code{{background:#1e1e1e;padding:2px 6px;border-radius:4px;color:#b6ff3b}}</styl
                 "title": plugin.title,
                 "description": plugin.description,
                 "script": plugin.script,
+                "group": plugin.group,
             }
             for plugin in load_plugins()
         ]

@@ -12,6 +12,7 @@ PLUGIN = Plugin(
     title="Rundenzeit",
     description="Rundenzeiten, Abstand zur Bestzeit, Sektoren und theoretische Bestzeit.",
     script="plugins/laps.js",
+    group="analysis",
     setup=lambda app, ctx: setup(app, ctx),
 )
 

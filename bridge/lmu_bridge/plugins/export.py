@@ -13,9 +13,10 @@ XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 PLUGIN = Plugin(
     id="export",
-    title="Session & Excel",
-    description="Session-Überblick und automatische Excel-Datei pro Strecke mit einem Tabellenblatt pro Auto.",
+    title="Session",
+    description="Session-Überblick und automatische Excel-Datei pro Strecke (Session & Excel).",
     script="plugins/export.js",
+    group="data",
     setup=lambda app, ctx: setup(app, ctx),
 )
 
